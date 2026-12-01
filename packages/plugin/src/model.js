@@ -5,6 +5,7 @@
 // `collapsed` is draw.io's own folding state (treeFolding), see decisions D16.
 // (see graph-adapter.js). This module derives the tree from it and plans changes;
 // commands.js applies the plans to the draw.io model.
+import { normalizeColor } from './colors.js';
 import { getStyleValue } from './style.js';
 
 export const KEY_MINDMAP = 'mindmap';
@@ -14,6 +15,7 @@ export const KEY_EDGE = 'mmEdge';
 export const KEY_SIDE = 'mmSide';
 export const KEY_BRANCH = 'mmBranch'; // palette index of a first-level branch
 export const KEY_STYLE = 'mmStyle'; // signature of the managed styles applied last
+export const KEY_COLOR = 'mmColor'; // color set by hand, inherited by the subtree (D25)
 // Per-map layout options, stored on the root topic (decisions D17).
 export const KEY_LAYOUT = 'mmLayout';
 export const KEY_ROOT_GAP = 'mmRootGap';
@@ -209,6 +211,9 @@ export function getBranchTopic(index, id) {
   return null;
 }
 
+/** Color set by hand on a topic (normalized, see colors.js), or null. */
+export const getOwnColor = (style) => normalizeColor(getStyleValue(style, KEY_COLOR));
+
 export function getSide(style) {
   const side = getStyleValue(style, KEY_SIDE);
   return side === 'left' || side === 'right' ? side : null;
@@ -240,7 +245,10 @@ export function toLayoutTree(index, rootId, sizeOf) {
   return build(rootId, 0, new Set());
 }
 
-/** Plain outline for display, tests and the LLM bridge: {id, label, children}. */
+/**
+ * Plain outline for display, tests and the LLM bridge: {id, label, children}, plus
+ * `collapsed`, `side` (first level) and `color` (only if set by hand) where they apply.
+ */
 export function toOutline(index, id) {
   const build = (current, seen) => {
     seen.add(current);
@@ -252,6 +260,7 @@ export function toOutline(index, id) {
       ...(getParent(index, current) != null &&
         getParent(index, getParent(index, current)) == null &&
         getSide(topic.style) != null && { side: getSide(topic.style) }),
+      ...(getOwnColor(topic.style) != null && { color: getOwnColor(topic.style) }),
       children: getChildren(index, current)
         .filter((c) => !seen.has(c))
         .map((c) => build(c, seen)),

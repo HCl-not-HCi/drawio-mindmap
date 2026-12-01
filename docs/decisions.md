@@ -188,3 +188,20 @@ Needing `?p=mindmap` in every URL was easy to miss: a plain bookmark or a browse
 - **Opt-out:** `?mindmap=0` leaves `p` alone and opens plain draw.io, e.g. to check that a map renders without the plugin (e2e).
 - `?p=mindmap` keeps working and doesn't load the plugin twice (e2e). `?offline=1` still skips all plugins (D3).
 - The server setup no longer needs its own web app manifest with `?p=mindmap` in the start URL.
+
+## D25 – Topic colors set by hand
+
+Branch colors were automatic only; a color changed in the Format panel stayed on that one shape and was lost when the topic moved (D18). Topics can now carry a color of their own, set with draw.io's own tools.
+
+- **Color of a topic:** `mmColor` holds a palette name (`blue` … `pink`), a hex color or a `light-dark(#light,#dark)` pair. The nearest color set on the topic or an ancestor wins, else the first-level branch's automatic palette color. A root's color applies to the root only; branches never inherit it.
+- **Automatic colors** stay as in D18: only first-level topics get one (`mmBranch`, lowest free palette index, kept while on level 1). A palette color set by hand on a branch counts as used, so new branches don't get it again. A branch keeps its `mmBranch` while it has a color of its own, so a reset brings back its old color.
+- **Light and dark theme:** palette colors use their checked pairs. For a hex color, `colors.js` derives the dark-theme line and both fills, adjusting lightness until lines reach 3:1 against the canvas and text on fills 4.5:1 (unit-tested on extreme colors). A picked pair is used as given for the lines, adjusted only if unreadable.
+- **Format panel:** while only topics are selected, the first page of the Style tab's swatches is "Branch style" plus the palette (`format-panel.js`, wrapping `StyleFormatPanel.prototype.init`); draw.io's own pages follow. draw.io applies the swatch itself. The listener (`color-edits.js`) then reads the edit:
+  - line color changed to a color (a swatch, the line color picker, Edit style): it becomes the topic's color; on a tree connector, the color of the topic it leads to;
+  - line and fill both removed (the "Branch style" swatch or draw.io's "Default"): reset — `mmColor`, font and gradient colors are removed and all managed keys are applied again;
+  - `mmColor` changed (API, Edit style): that value.
+    Recoloring the subtree happens in the same undo step. Fill, font and other changes stay on that topic only. With Alt held, draw.io keeps the line color, so a swatch then only changes fill and font.
+- **Manual changes survive moves (changes D18):** the signature now contains the resolved color (`1.2.#e11d48`; old signatures stay valid), so the values applied last can be recomputed. On a restyle, a managed key whose value differs from those is kept as a manual change. A `STYLE_VERSION` bump still overwrites everything.
+- **API and LLM:** `setColor(ids, color | 'auto')`, `getColor(id) → {color, source: own|inherited|branch|none}`; outlines carry `color` on topics with a color of their own; `importOutline` sets it. MCP tool `set_color` (palette name, hex, or `auto`).
+- **FreeMind:** a node's color is written as `<edge COLOR>` (its light-theme line color). On import, only edge colors that differ from the parent's become topic colors, since Freeplane writes inherited ones on every node. Markdown and OPML have no colors.
+- **Not done:** a separate panel section showing where a color comes from; the swatch tooltips and `getColor` cover it for now.

@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   assignBranches,
   edgeStyleValues,
+  managedValues,
   PALETTE,
+  parseSignature,
   styleSignature,
+  swatches,
   topicStyleValues,
 } from '../../src/styles.js';
 
@@ -63,11 +66,55 @@ describe('level styles', () => {
   });
 });
 
+describe('colors set by hand', () => {
+  it('apply to every level, including the root', () => {
+    expect(topicStyleValues(0, 'green')).toMatchObject({
+      strokeColor: 'light-dark(#16a34a,#4ade80)',
+      fillColor: 'light-dark(#dcfce7,#14532d)',
+    });
+    expect(topicStyleValues(3, '#e11d48').strokeColor).toMatch(
+      /^light-dark\(#e11d48,#[0-9a-f]{6}\)$/,
+    );
+    expect(topicStyleValues(3, '#e11d48').fillColor).toBe('default');
+    expect(edgeStyleValues(3, 'red').strokeColor).toBe('light-dark(#dc2626,#f87171)');
+  });
+
+  it('are part of the signature, which recomputes the values applied', () => {
+    expect(styleSignature(0, 'red')).toBe('1.root.red');
+    expect(styleSignature(4, 'light-dark(#e11d48,#fb7185)')).toBe(
+      '1.2.light-dark(#e11d48,#fb7185)',
+    );
+    expect(parseSignature('1.1.3')).toEqual({ level: 1, color: 3 });
+    expect(parseSignature('1.2.#e11d48')).toEqual({ level: 2, color: '#e11d48' });
+    expect(parseSignature('1.root')).toEqual({ level: 0, color: null });
+    expect(parseSignature('0.1.3')).toBeNull(); // other style version
+    expect(parseSignature('1.1')).toBeNull();
+    expect(managedValues('topic', '1.1.3')).toEqual(topicStyleValues(1, 3));
+    expect(managedValues('edge', '1.2.red')).toEqual(edgeStyleValues(2, 'red'));
+    expect(managedValues('topic', undefined)).toBeNull();
+  });
+
+  it('come with swatches for the Format panel: branch style first, then the palette', () => {
+    const list = swatches();
+    expect(list[0]).toEqual({ fill: '', stroke: '', title: 'Branch style' });
+    expect(list[1]).toEqual({
+      fill: 'light-dark(#dbeafe,#1e3a8a)',
+      stroke: 'light-dark(#2563eb,#60a5fa)',
+      title: 'Blue',
+    });
+    expect(list).toHaveLength(PALETTE.length + 1);
+  });
+});
+
 describe('assignBranches', () => {
   it('keeps existing indexes and fills gaps with the lowest unused ones', () => {
     expect(assignBranches([null, null, null])).toEqual([0, 1, 2]);
     expect(assignBranches([2, null, 0, null])).toEqual([2, 1, 0, 3]);
     expect(assignBranches([null, 1, -1, 2.5])).toEqual([0, 1, 2, 3]);
+  });
+
+  it('skips palette indexes reserved by colors picked by hand', () => {
+    expect(assignBranches([0, null, null], 8, [1])).toEqual([0, 2, 3]);
   });
 
   it('wraps around once every color is used', () => {

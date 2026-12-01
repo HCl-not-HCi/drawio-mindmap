@@ -15,7 +15,9 @@ import {
   getParent,
   getSide,
   isRootStyle,
+  getOwnColor,
   KEY_BRANCH,
+  KEY_COLOR,
   KEY_EDGE,
   KEY_MINDMAP,
   KEY_ROLE,
@@ -36,7 +38,8 @@ import {
   toLayoutTree,
   toOutline,
 } from './model.js';
-import { setStyleValues } from './style.js';
+import { normalizeColor, PALETTE, PALETTE_NAMES } from './colors.js';
+import { getStyleValue, setStyleValues } from './style.js';
 import { DEFAULT_LABELS, SIZES, edgeStyle, rootStyle, topicStyle } from './styles.js';
 import { textToHtml } from './text.js';
 
@@ -235,7 +238,7 @@ export function createCommands(graph) {
     },
 
     /**
-     * Inserts an outline ({label, children, side?, collapsed?}) in one step: as a new map
+     * Inserts an outline ({label, children, side?, collapsed?, color?}) in one step: as a new map
      * (centre of the view, or x/y), or under `parentId` as its last child. Positions,
      * sides, colors and sizes come from the layout. Returns the id of the outline's top.
      * @param {{parentId?: string, x?: number, y?: number}} [options]
@@ -256,7 +259,7 @@ export function createCommands(graph) {
           geo.y,
           SIZES.topic.width,
           SIZES.topic.height,
-          topicStyle(order, side),
+          setStyleValues(topicStyle(order, side), { [KEY_COLOR]: normalizeColor(n.color) }),
         );
         graph.insertEdge(model.getParent(parentCell), null, '', parentCell, vertex, edgeStyle());
         (n.children ?? []).forEach((c, i) => insert(c, vertex, i, depth + 1));
@@ -267,6 +270,12 @@ export function createCommands(graph) {
         let top;
         if (parentId == null) {
           top = cellOf(commands.createMindmap({ label: String(outline.label ?? ''), x, y }));
+          if (normalizeColor(outline.color) != null) {
+            model.setStyle(
+              top,
+              setStyleValues(model.getStyle(top), { [KEY_COLOR]: normalizeColor(outline.color) }),
+            );
+          }
           (outline.children ?? []).forEach((c, i) => insert(c, top, i, 1));
           if (outline.collapsed && (outline.children ?? []).length > 0) toCollapse.push(top);
         } else {
@@ -387,6 +396,63 @@ export function createCommands(graph) {
         }
       });
       return branches;
+    },
+
+    /**
+     * Sets the color of topics, inherited by their subtrees (D25): a palette name
+     * (PALETTE_NAMES), a hex color '#rrggbb', or a 'light-dark(#light,#dark)' pair.
+     * null or 'auto' resets the topics to their branch style (also removing fill, line
+     * and font colors changed by hand). One undo step.
+     * @param {string | string[]} topicIds
+     * @param {string | null} color
+     */
+    setColor(topicIds, color) {
+      const ids = Array.isArray(topicIds) ? topicIds : [topicIds];
+      const reset = color == null || color === 'auto';
+      const value = reset ? null : normalizeColor(color);
+      if (!reset && value == null) {
+        throw new Error(
+          `Unknown color: ${color}. Use ${PALETTE_NAMES.join(', ')}, #rrggbb or 'auto'.`,
+        );
+      }
+      const idx = index();
+      for (const id of ids) requireTopic(idx, id);
+      transaction(() => {
+        for (const id of ids) {
+          const cell = cellOf(id);
+          // The listener sees the changed mmColor (or the removed line and fill) and
+          // restyles the topic and its subtree in the same step (color-edits.js).
+          const values = reset
+            ? { [KEY_COLOR]: null, strokeColor: null, fillColor: null, fontColor: null }
+            : { [KEY_COLOR]: value };
+          model.setStyle(cell, setStyleValues(model.getStyle(cell), values));
+        }
+      });
+    },
+
+    /**
+     * Effective color of a topic: {color, source}, where source is 'own' (set on the
+     * topic), 'inherited' (set on an ancestor, `from` is its id), 'branch' (the automatic
+     * branch color) or 'none' (a root without a color). `color` is a palette name, a hex
+     * color or a light-dark pair.
+     */
+    getColor(topicId) {
+      const idx = index();
+      requireTopic(idx, topicId);
+      const own = getOwnColor(idx.topics.get(topicId).style);
+      if (own != null) return { color: own, source: 'own' };
+      if (getParent(idx, topicId) == null) return { color: null, source: 'none' };
+      const branch = getBranchTopic(idx, topicId);
+      for (let id = getParent(idx, topicId); id != null && id !== getParent(idx, branch);) {
+        const color = getOwnColor(idx.topics.get(id).style);
+        if (color != null) return { color, source: 'inherited', from: id };
+        id = getParent(idx, id);
+      }
+      const n = Number.parseInt(getStyleValue(idx.topics.get(branch).style, KEY_BRANCH), 10);
+      return {
+        color: Number.isInteger(n) ? PALETTE[n % PALETTE.length].name : null,
+        source: 'branch',
+      };
     },
 
     /** Layout options of the map containing `topicId`: {mode, spacing}. */

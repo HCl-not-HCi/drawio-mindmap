@@ -120,6 +120,7 @@ describe('tools', () => {
       'list_windows',
       'move_topic',
       'rename_topic',
+      'set_color',
     ]);
     const del = tools.find((t) => t.name === 'delete_topic');
     expect(del?.annotations?.destructiveHint).toBe(true);
@@ -137,10 +138,12 @@ describe('tools', () => {
     ]);
     await callTool('move_topic', { topic_id: 'a', new_parent_id: 'b' });
     await callTool('insert_outline', { markdown: '- x' });
+    await callTool('set_color', { topic_ids: ['a'], color: 'green' });
     expect(calls).toEqual([
       ['addTopics', { parentId: 'p', labels: ['A', 'B'] }],
       ['moveTopic', { topicId: 'a', parentId: 'b', beforeId: null }],
       ['insertOutline', { markdown: '- x', parentId: null }],
+      ['setColor', { topicIds: ['a'], color: 'green' }],
     ]);
   });
 
@@ -151,6 +154,8 @@ describe('tools', () => {
     });
     const result = await callTool('add_topics', { parent_id: 'p', labels: [] });
     expect(result.isError).toBe(true);
+    const badColor = await callTool('set_color', { topic_ids: ['a'], color: 'chartreuse' });
+    expect(badColor.isError).toBe(true);
     expect(reached).toBe(false);
   });
 

@@ -81,6 +81,10 @@ export function createHandlers(graph, commands) {
     deleteTopic({ topicId }) {
       return commands.deleteTopic(topicId);
     },
+    setColor({ topicIds, color }) {
+      commands.setColor(topicIds, color);
+      return topicIds.map((id) => ({ id, ...commands.getColor(id) }));
+    },
     insertOutline({ markdown, parentId }) {
       if (parentId == null) return [commands.importText(markdown, { format: 'markdown' })];
       const forest = parseMarkdown(markdown);

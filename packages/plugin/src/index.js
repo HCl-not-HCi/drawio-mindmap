@@ -2,6 +2,7 @@
 import { createBridge } from './bridge.js';
 import { createStatusIndicator, registerBridgeActions } from './bridge-ui.js';
 import { createCommands } from './commands.js';
+import { registerFormatPanel } from './format-panel.js';
 import { registerKeys, selectAndEdit } from './keys.js';
 import { registerListeners } from './listeners.js';
 import { log } from './log.js';
@@ -24,6 +25,7 @@ Draw.loadPlugin(function (ui) {
   registerKeys(ui, commands, { newMindmap });
   registerListeners(ui, { stats: debug, commands });
   registerPasteOutline(ui, commands);
+  registerFormatPanel(ui, commands);
 
   // Public API: selection-independent commands, one undo step each.
   const publicCommands = { ...commands };

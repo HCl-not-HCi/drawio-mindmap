@@ -131,6 +131,35 @@ describe('FreeMind', () => {
     });
   });
 
+  it('writes colors set by hand as edge colors and reads back only changed ones', () => {
+    const outline = {
+      label: 'Root',
+      children: [
+        { label: 'A', color: 'green', children: [node('A1'), { ...node('A2'), color: '#e11d48' }] },
+      ],
+    };
+    const text = serializeFreemind(outline);
+    expect(text).toContain('<edge COLOR="#16a34a"/>');
+    expect(parseFreemind(text, parser)).toEqual({
+      label: 'Root',
+      children: [
+        {
+          label: 'A',
+          color: '#16a34a',
+          children: [node('A1'), { ...node('A2'), color: '#e11d48' }],
+        },
+      ],
+    });
+    // Freeplane writes inherited edge colors on every node: only changes count.
+    const mm = `<map><node TEXT="R"><node TEXT="B"><edge COLOR="#ff0000"/>
+      <node TEXT="B1"><edge COLOR="#FF0000"/></node></node></node></map>`;
+    expect(parseFreemind(mm, parser).children[0]).toEqual({
+      label: 'B',
+      color: '#ff0000',
+      children: [node('B1')],
+    });
+  });
+
   it('rejects other XML', () => {
     expect(() => parseFreemind('<opml/>', parser)).toThrow('Not a FreeMind file');
     expect(() => parseFreemind('<map/>', parser)).toThrow('no nodes');

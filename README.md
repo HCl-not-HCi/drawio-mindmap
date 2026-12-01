@@ -37,7 +37,7 @@ The keys only change behavior when mindmap topics are selected; everywhere else 
 - **Layout:** both sides, right only or left only, and compact / normal / wide spacing, per map.
 - **Import from File / Export as:** Markdown, OPML and FreeMind (`.mm`). Pasting indented text or a Markdown list while a topic is selected adds the lines as child topics.
 
-Each first-level branch gets its own color, inherited by its topics and connectors, readable in draw.io's light and dark theme. Colors you change by hand are kept until a topic moves to another branch or level. Details: [decisions](docs/decisions.md) D7, D11, D16–D20.
+Each first-level branch gets its own color, inherited by its topics and connectors, readable in draw.io's light and dark theme. To give a topic and its subtree a color of their own, select it and click a swatch in the Style tab of the Format panel (the first page holds the branch palette), or change its line color. **Branch style**, the first swatch, resets it to its branch. Other changes in the Format panel (fill, font, ...) stay on that topic, also when it moves. Details: [decisions](docs/decisions.md) D7, D11, D16–D20, D25.
 
 From the browser console, `window.mindmap` offers the same commands by topic id, e.g. `mindmap.addChild(mindmap.listMindmaps()[0].id, 'Idea')`. See [D8](docs/decisions.md) and the [changelog](CHANGELOG.md) for the full list.
 

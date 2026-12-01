@@ -2,6 +2,17 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- **Topic colors:** select topics and click a swatch in the Style tab of the Format panel, or change their line color, to give them and their subtrees a color of their own. While topics are selected, the first swatch page holds the branch palette and **Branch style**, which resets topics to their branch. Hex colors get a dark-theme variant that stays readable. New branches skip palette colors picked by hand (D25).
+- API: `setColor`, `getColor`; outlines include `color` on topics with a color of their own. MCP tool `set_color`. FreeMind import and export keep these colors as edge colors.
+
+### Changed
+
+- Fill, font and other changes made by hand in the Format panel are kept when a topic moves to another branch or level; only the line color follows the new branch.
+
 ## 1.2.0 – 2026-11-17
 
 ### Changed

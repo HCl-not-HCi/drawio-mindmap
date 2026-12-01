@@ -10,16 +10,20 @@ import {
   KEY_BRANCH,
   KEY_STYLE,
   getLayoutOptions,
+  getOwnColor,
   getSide,
   isRootStyle,
+  KEY_COLOR,
   KEY_SIDE,
   toLayoutTree,
 } from './model.js';
+import { paletteIndex } from './colors.js';
 import { getStyleValue, setStyleValues } from './style.js';
 import {
   assignBranches,
   EDGE_STYLE_VALUES,
   edgeStyleValues,
+  managedValues,
   SIZING,
   styleSignature,
   topicStyleValues,
@@ -60,13 +64,21 @@ function measureFittedSize(graph, cell) {
   };
 }
 
+/** Style keys removed when a topic is reset to its branch style (besides managed ones). */
+const RESET_KEYS = { fontColor: null, gradientColor: null };
+
 /**
  * Lays out all mindmaps on the current page. Must run inside a model transaction
  * (it opens its own nested one). Returns the number of changed cells.
+ * @param {Map<string, string|null>} [colorEdits] colors set on topics in this edit (see
+ *   color-edits.js): a color value, or null to reset the topic to its branch style
  */
-export function applyLayout(graph, defaults = { mode: 'balanced', spacing: DEFAULT_SPACING }) {
+export function applyLayout(
+  graph,
+  defaults = { mode: 'balanced', spacing: DEFAULT_SPACING },
+  colorEdits = new Map(),
+) {
   const model = graph.getModel();
-  const index = buildIndex(snapshot(graph));
   let changed = 0;
 
   const setGeometry = (cell, x, y, width, height) => {
@@ -97,38 +109,81 @@ export function applyLayout(graph, defaults = { mode: 'balanced', spacing: DEFAU
     }
   };
 
+  const forced = new Map();
+  let index;
+
   // Applies managed styles when a topic's (or edge's) signature changed: on creation and
-  // when it moves to another level or branch. Manual tweaks in between are kept (D18).
-  const restyle = (cell, signature, values) => {
-    if (getStyleValue(model.getStyle(cell), KEY_STYLE) === signature) return;
-    setStyle(cell, { ...values, [KEY_STYLE]: signature });
+  // when its level or color changes. Keys changed by hand since the last time (their value
+  // differs from what was applied then) are kept, unless `force` names them (D18, D25).
+  const restyle = (cell, kind, signature, values, force) => {
+    const style = model.getStyle(cell);
+    const previous = getStyleValue(style, KEY_STYLE);
+    if (previous === signature && force == null) return;
+    const applied = managedValues(kind, previous);
+    const next = {};
+    const keys = new Set([...Object.keys(values), ...Object.keys(applied ?? {})]);
+    for (const key of keys) {
+      const isForced = force === 'all' || (force != null && force.includes(key));
+      const current = getStyleValue(style, key) ?? null;
+      const before = applied?.[key] != null ? String(applied[key]) : null;
+      if (!isForced && applied != null && current !== before) continue; // changed by hand
+      next[key] = values[key] ?? null;
+    }
+    setStyle(cell, { ...next, [KEY_STYLE]: signature });
   };
 
   const applyStyles = (rootId) => {
-    restyle(model.getCell(rootId), styleSignature(0, 0), topicStyleValues(0, 0));
+    const ownColor = (id) => getOwnColor(index.topics.get(id).style);
+    const rootColor = ownColor(rootId);
+    restyle(
+      model.getCell(rootId),
+      'topic',
+      styleSignature(0, rootColor),
+      topicStyleValues(0, rootColor),
+      forced.get(rootId),
+    );
     const branches = getChildren(index, rootId);
     const indexes = assignBranches(
       branches.map((id) => {
         const n = Number.parseInt(getStyleValue(index.topics.get(id).style, KEY_BRANCH), 10);
         return Number.isInteger(n) ? n : null;
       }),
+      undefined,
+      // Palette colors picked by hand for a branch aren't given to new branches.
+      branches.map((id) => paletteIndex(ownColor(id))).filter((i) => i != null),
     );
     const seen = new Set([rootId]);
-    const visit = (id, level, branch) => {
+    // The nearest color set by hand on the topic or an ancestor wins, else the branch's.
+    const visit = (id, level, inherited) => {
       if (seen.has(id)) return;
       seen.add(id);
       const cell = model.getCell(id);
-      if (level === 1) setStyle(cell, { [KEY_BRANCH]: branch });
-      restyle(cell, styleSignature(level, branch), topicStyleValues(level, branch));
+      const color = ownColor(id) ?? inherited;
+      const signature = styleSignature(level, color);
+      restyle(cell, 'topic', signature, topicStyleValues(level, color), forced.get(id));
       const edge = model.getCell(index.parentOf.get(id).edgeId);
-      restyle(edge, styleSignature(level, branch), edgeStyleValues(level, branch));
-      for (const child of getChildren(index, id)) visit(child, level + 1, branch);
+      restyle(edge, 'edge', signature, edgeStyleValues(level, color), forced.get(id));
+      for (const child of getChildren(index, id)) visit(child, level + 1, color);
     };
-    branches.forEach((id, i) => visit(id, 1, indexes[i]));
+    branches.forEach((id, i) => {
+      setStyle(model.getCell(id), { [KEY_BRANCH]: indexes[i] });
+      visit(id, 1, indexes[i]);
+    });
   };
 
   model.beginUpdate();
   try {
+    // Colors set in this edit (D25): stored on the topics before the index is built. The
+    // keys the edit changed are then overwritten with the managed values: the line color
+    // for a new color, everything managed for a reset.
+    for (const [id, color] of colorEdits) {
+      const cell = model.getCell(id);
+      if (cell == null) continue;
+      setStyle(cell, { [KEY_COLOR]: color, ...(color == null && RESET_KEYS) });
+      forced.set(id, color == null ? 'all' : ['strokeColor']);
+    }
+    index = buildIndex(snapshot(graph));
+
     // draw.io tree folding: the +/- toggle only on topics that have children. A topic that
     // lost its last child while collapsed is expanded again.
     for (const id of index.topics.keys()) {

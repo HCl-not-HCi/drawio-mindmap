@@ -21,6 +21,20 @@ const windowId = z
   .describe('Target window from list_windows. Only needed when several windows are connected.');
 const topicId = (what: string) => z.string().min(1).describe(`Id of ${what} (from get_mindmap).`);
 const label = z.string().min(1).max(2000);
+// Same names as PALETTE in packages/plugin/src/colors.js.
+const PALETTE_NAMES = ['blue', 'green', 'orange', 'purple', 'teal', 'red', 'amber', 'pink'];
+const color = z
+  .string()
+  .refine(
+    (v) => v === 'auto' || PALETTE_NAMES.includes(v) || /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(v),
+    {
+      message: `Use ${PALETTE_NAMES.join(', ')}, a hex color like #e11d48, or "auto".`,
+    },
+  )
+  .describe(
+    `A palette color (${PALETTE_NAMES.join(', ')}), a hex color like #e11d48, or "auto" ` +
+      'to reset the topic to its branch color.',
+  );
 
 export function registerTools(server: McpServer, bridge: WindowBridge): void {
   const call = async (window: string | undefined, method: string, params: unknown) => {
@@ -56,7 +70,8 @@ export function registerTools(server: McpServer, bridge: WindowBridge): void {
     {
       title: 'Read a mindmap',
       description:
-        'Returns a mindmap as an outline: {id, label, children, side?, collapsed?}. Topic ids ' +
+        'Returns a mindmap as an outline: {id, label, children, side?, collapsed?, color?}. ' +
+        '`color` is only present on topics whose color was set by hand. Topic ids ' +
         'are needed by all editing tools. Without topic_id, returns the only mindmap on the ' +
         'current page, or lists the mindmaps if there are several.',
       inputSchema: {
@@ -145,6 +160,26 @@ export function registerTools(server: McpServer, bridge: WindowBridge): void {
       annotations: { destructiveHint: true },
     },
     async (args) => call(args.window_id, 'deleteTopic', { topicId: args.topic_id }),
+  );
+
+  server.registerTool(
+    'set_color',
+    {
+      title: 'Set topic colors',
+      description:
+        'Colors topics, in one undo step. A topic passes its color on to its subtree, ' +
+        'except to topics with a color of their own. First-level topics get a palette ' +
+        'color automatically; "auto" removes a color set by hand. Returns each topic\'s ' +
+        'resulting color and where it comes from (own, inherited, branch).',
+      inputSchema: {
+        topic_ids: z.array(topicId('a topic')).min(1).max(100),
+        color,
+        window_id: windowId,
+      },
+      annotations: { idempotentHint: true },
+    },
+    async (args) =>
+      call(args.window_id, 'setColor', { topicIds: args.topic_ids, color: args.color }),
   );
 
   server.registerTool(

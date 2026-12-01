@@ -1,4 +1,6 @@
-// Styles: level styles, branch palette, sizing and connectors, all configured here.
+// Styles: level styles, branch colors, sizing and connectors, all configured here.
+// The palette and color derivation live in colors.js.
+import { colorScheme, lightDark, PALETTE } from './colors.js';
 import { setStyleValues } from './style.js';
 import {
   KEY_EDGE,
@@ -27,33 +29,19 @@ export const SIZING = {
 
 export const DEFAULT_LABELS = { root: 'Central Topic', topic: 'Topic' };
 
-/**
- * Branch palette: one color per first-level branch, inherited by its descendants.
- * Each value is a light-dark(light, dark) pair, so draw.io picks the right one for its
- * light and dark theme. Contrast is checked against both canvases in the unit tests.
- */
-export const PALETTE = [
-  { stroke: ['#2563eb', '#60a5fa'], fill: ['#dbeafe', '#1e3a8a'] }, // blue
-  { stroke: ['#16a34a', '#4ade80'], fill: ['#dcfce7', '#14532d'] }, // green
-  { stroke: ['#ea580c', '#fb923c'], fill: ['#ffedd5', '#7c2d12'] }, // orange
-  { stroke: ['#9333ea', '#c084fc'], fill: ['#f3e8ff', '#581c87'] }, // purple
-  { stroke: ['#0d9488', '#2dd4bf'], fill: ['#ccfbf1', '#134e4a'] }, // teal
-  { stroke: ['#dc2626', '#f87171'], fill: ['#fee2e2', '#7f1d1d'] }, // red
-  { stroke: ['#a16207', '#facc15'], fill: ['#fef9c3', '#713f12'] }, // amber
-  { stroke: ['#db2777', '#f472b6'], fill: ['#fce7f3', '#831843'] }, // pink
-];
-
-export const lightDark = ([light, dark]) => `light-dark(${light},${dark})`;
+export { PALETTE, lightDark } from './colors.js';
 
 /**
  * Palette indexes for first-level branches, in order. Existing indexes are kept, so
  * colors never change when branches are added, removed or moved; new branches get the
- * lowest unused index (wrapping around once all are used).
+ * lowest unused index (wrapping around once all are used). `reserved` are palette
+ * indexes that are in use otherwise, e.g. picked by hand for a branch (D25).
  * @param {(number|null)[]} existing current index per branch, null if none
+ * @param {number[]} [reserved]
  */
-export function assignBranches(existing, size = PALETTE.length) {
+export function assignBranches(existing, size = PALETTE.length, reserved = []) {
   const valid = (b) => Number.isInteger(b) && b >= 0;
-  const used = new Set(existing.filter(valid).map((b) => b % size));
+  const used = new Set([...existing, ...reserved].filter(valid).map((b) => b % size));
   let wrap = 0;
   return existing.map((b) => {
     if (valid(b)) return b;
@@ -69,7 +57,7 @@ export function assignBranches(existing, size = PALETTE.length) {
 
 /**
  * Style keys the plugin manages per level. They are applied when a topic is created or
- * changes level or branch; manual changes in between are kept (decisions D18).
+ * its level or color changes; keys changed by hand in between are kept (D18, D25).
  * Bump STYLE_VERSION to restyle existing maps after changing these.
  */
 export const STYLE_VERSION = 1;
@@ -84,27 +72,83 @@ export const EDGE_LEVEL_STYLES = {
 };
 
 const levelKey = (level) => (level === 0 ? 'root' : level === 1 ? 1 : 2);
+const levelOfKey = { root: 0, 1: 1, 2: 2 };
 
-/** Managed style values for a topic at `level` (0 = root) in branch `branch`. */
-export function topicStyleValues(level, branch) {
+/**
+ * A topic's color: a palette index (the automatic branch color) or a color value set
+ * by hand (palette name, hex or light-dark pair, see colors.js). Roots only have a
+ * color when one was set by hand.
+ * @typedef {number | string | null} TopicColor
+ */
+function schemeOf(level, color) {
+  if (typeof color === 'number') return level === 0 ? null : PALETTE[color % PALETTE.length];
+  return colorScheme(color);
+}
+
+/** Managed style values for a topic at `level` (0 = root) with `color`. */
+export function topicStyleValues(level, color) {
   const values = { ...LEVEL_STYLES[levelKey(level)] };
-  if (level > 0) {
-    const colors = PALETTE[branch % PALETTE.length];
-    values.strokeColor = lightDark(colors.stroke);
-    if (level === 1) values.fillColor = lightDark(colors.fill);
+  const scheme = schemeOf(level, color);
+  if (scheme != null) {
+    values.strokeColor = lightDark(scheme.stroke);
+    if (level <= 1) values.fillColor = lightDark(scheme.fill);
   }
   return values;
 }
 
-/** Managed style values for the edge leading to a topic at `level` in `branch`. */
-export function edgeStyleValues(level, branch) {
-  const colors = PALETTE[branch % PALETTE.length];
-  return { ...EDGE_LEVEL_STYLES[level === 1 ? 1 : 2], strokeColor: lightDark(colors.stroke) };
+/** Managed style values for the edge leading to a topic at `level` with `color`. */
+export function edgeStyleValues(level, color) {
+  const values = { ...EDGE_LEVEL_STYLES[level === 1 ? 1 : 2] };
+  const scheme = schemeOf(level, color);
+  if (scheme != null) values.strokeColor = lightDark(scheme.stroke);
+  return values;
 }
 
-/** Marker of what was applied last; restyling happens when it changes. */
-export const styleSignature = (level, branch) =>
-  level === 0 ? `${STYLE_VERSION}.root` : `${STYLE_VERSION}.${levelKey(level)}.${branch}`;
+/**
+ * Marker of what was applied last; restyling happens when it changes. It holds enough
+ * to recompute the values applied (see managedValues), e.g. '1.root', '1.1.3' (level 1,
+ * palette index 3), '1.2.#e11d48' (deeper level, color set by hand).
+ */
+export function styleSignature(level, color) {
+  const key = levelKey(level);
+  if (key === 'root')
+    return color == null || typeof color === 'number'
+      ? `${STYLE_VERSION}.root`
+      : `${STYLE_VERSION}.root.${color}`;
+  return `${STYLE_VERSION}.${key}.${color}`;
+}
+
+/** {level, color} from a signature of the current STYLE_VERSION, or null. */
+export function parseSignature(signature) {
+  const m = /^(\d+)\.(root|1|2)(?:\.(.+))?$/.exec(signature ?? '');
+  if (m == null || Number(m[1]) !== STYLE_VERSION) return null;
+  const level = levelOfKey[m[2]];
+  if (m[3] == null) return level === 0 ? { level, color: null } : null;
+  const color = /^\d+$/.test(m[3]) ? Number(m[3]) : m[3];
+  return { level, color };
+}
+
+/** The values applied under `signature` to a topic or edge, or null if unknown. */
+export function managedValues(kind, signature) {
+  const parsed = parseSignature(signature);
+  if (parsed == null) return null;
+  return kind === 'edge'
+    ? edgeStyleValues(parsed.level, parsed.color)
+    : topicStyleValues(parsed.level, parsed.color);
+}
+
+/**
+ * Swatches for the Style tab of draw.io's Format panel (first page when topics are
+ * selected, D25). The first one resets topics to their branch style.
+ */
+export const swatches = () => [
+  { fill: '', stroke: '', title: 'Branch style' },
+  ...PALETTE.map((p) => ({
+    fill: lightDark(p.fill),
+    stroke: lightDark(p.stroke),
+    title: p.name[0].toUpperCase() + p.name.slice(1),
+  })),
+];
 
 const ROOT_BASE = 'ellipse;whiteSpace=wrap;html=1;';
 const TOPIC_BASE = 'rounded=1;arcSize=40;whiteSpace=wrap;html=1;';

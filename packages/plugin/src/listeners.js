@@ -3,6 +3,7 @@
 // here are appended to the same edit, so a command (or a manual edit, or typing a label)
 // and the layout it triggers are one undo step. mxLayoutManager uses the same mechanism.
 import { applyLayout } from './apply-layout.js';
+import { detectColorEdits } from './color-edits.js';
 import { planDrop } from './drop.js';
 import { snapshot } from './graph-adapter.js';
 import { log } from './log.js';
@@ -34,6 +35,29 @@ export function isRelevantEdit(changes) {
     else if (change instanceof mxStyleChange && isMindmapStyle(change.previous)) relevant = true;
   }
   return relevant;
+}
+
+/**
+ * Style changes of an edit as {id, edge, target, before, after}: the style before the
+ * edit and the cell's style now. A cell changed several times is reported once.
+ */
+export function styleChangesOf(model, changes) {
+  const out = new Map();
+  for (const change of changes) {
+    if (!(change instanceof mxStyleChange) || change.cell == null) continue;
+    const cell = change.cell;
+    if (out.has(cell.id)) continue;
+    const edge = model.isEdge(cell);
+    out.set(cell.id, {
+      id: cell.id,
+      edge,
+      target: edge ? (model.getTerminal(cell, false)?.id ?? null) : null,
+      // After execute(), `previous` holds the style the change replaced.
+      before: change.previous ?? '',
+      after: model.getStyle(cell) ?? '',
+    });
+  }
+  return [...out.values()];
 }
 
 export function registerListeners(ui, { stats, commands } = {}) {
@@ -79,7 +103,8 @@ export function registerListeners(ui, { stats, commands } = {}) {
     running = true;
     const start = performance.now();
     try {
-      const changed = applyLayout(graph);
+      const colorEdits = detectColorEdits(styleChangesOf(model, edit.changes));
+      const changed = applyLayout(graph, undefined, colorEdits);
       if (stats != null) {
         stats.lastLayoutMs = performance.now() - start;
         stats.lastLayoutChanges = changed;

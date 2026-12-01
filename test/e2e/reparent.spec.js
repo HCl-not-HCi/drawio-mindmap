@@ -94,7 +94,7 @@ test('dropping in empty space puts the topic back', async ({ drawio }) => {
   expect(await outline(page)).toEqual(outlineBefore);
 });
 
-test('moved topics take the colors of their new branch; manual tweaks survive otherwise', async ({
+test('moved topics take the colors of their new branch; manual tweaks survive', async ({
   drawio,
 }) => {
   const { page } = drawio;
@@ -110,10 +110,10 @@ test('moved topics take the colors of their new branch; manual tweaks survive ot
   await page.evaluate((id) => window.mindmap.addSibling(id, 'A1b'), ids.A1);
   expect(await styleOf(page, ids.A1)).toContain('fillColor=#ffff00');
 
-  // ...until the topic moves to another branch.
+  // ...and when the topic moves to another branch, which only changes its line color (D25).
   await page.evaluate((i) => window.mindmap.moveTopic(i.A1, i.B), ids);
   expect(await strokeOf(ids.A1)).toBe(await strokeOf(ids.B));
-  expect(await styleOf(page, ids.A1)).not.toContain('fillColor=#ffff00');
+  expect(await styleOf(page, ids.A1)).toContain('fillColor=#ffff00');
 });
 
 test('moveTopic validates its arguments', async ({ drawio }) => {

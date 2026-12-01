@@ -1,6 +1,7 @@
 // Outline: the format-neutral tree used by import, export and (M6) the LLM bridge.
-//   { label: string, children: Outline[], side?: 'left'|'right', collapsed?: true }
-// `side` is only meaningful on first-level nodes.
+//   { label: string, children: Outline[], side?: 'left'|'right', collapsed?: true,
+//     color?: string }
+// `side` is only meaningful on first-level nodes; `color` is a color set by hand (D25).
 
 export const node = (label, children = []) => ({ label, children });
 
@@ -15,6 +16,7 @@ export function fromTopicOutline(topic) {
   const out = node(topic.label, topic.children.map(fromTopicOutline));
   if (topic.side) out.side = topic.side;
   if (topic.collapsed) out.collapsed = true;
+  if (topic.color) out.color = topic.color;
   return out;
 }
 
